@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+
+# Admin panel: not for search engines
+Disallow: /admin.html
+
+Sitemap: https://basmah-library.pages.dev/sitemap.xml
