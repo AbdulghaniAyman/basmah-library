@@ -78,6 +78,7 @@ const row = (p) => `<div class="row">
       <div class="meta">${esc(p.category || "")}${p.price_note ? " • " + esc(p.price_note) : ""}</div>
     </div>
     <div class="p">${p.price === null || p.price === undefined ? "اسأل" : `${money(p.price)}<small> ج.م</small>`}</div>
+    <button class="add" data-add="${esc(p.id)}">+ للسلة</button>
     <a class="ord" href="${esc(wa(p.name, p.category))}" target="_blank" rel="noopener">
       <svg viewBox="0 0 24 24"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38c1.45.79 3.08 1.21 4.79 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2zm5.8 14.03c-.24.68-1.4 1.3-1.93 1.35-.53.05-1.03.24-3.47-.72-2.95-1.16-4.79-4.25-4.94-4.45-.14-.2-1.16-1.55-1.16-2.95s.73-2.09 1-2.38c.26-.29.58-.36.77-.36.19 0 .39 0 .55.01.19.01.44-.07.68.52.24.6.83 2.04.9 2.19.07.15.12.32.02.51-.1.19-.15.31-.29.48-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.29.75 1.24 1.61 2.01 1.11.99 2.04 1.3 2.33 1.44.29.15.46.12.63-.07.17-.19.73-.85.93-1.14.19-.29.39-.24.65-.14.26.1 1.68.79 1.97.94.29.15.48.22.55.34.07.13.07.75-.17 1.43z"/></svg>
       اطلب
@@ -108,7 +109,8 @@ function renderShop() {
         <h4>${esc(p.name)}</h4>
         <div class="pf">
           <span class="pr">${p.price === null || p.price === undefined ? "اسأل" : `${money(p.price)}<small> ج.م</small>`}</span>
-          <a class="ord" href="${esc(wa(p.name, p.category))}" target="_blank" rel="noopener">اطلب</a>
+          <button class="add" data-add="${esc(p.id)}">+ للسلة</button>
+    <a class="ord" href="${esc(wa(p.name, p.category))}" target="_blank" rel="noopener">اطلب</a>
         </div>
       </article>`).join("")
     : `<div class="empty"><b>المتجر لسه بيتجهز</b>هنضيف المنتجات هنا أول ما تنزل. لحد ساعتها كلّمنا على واتساب وقولنا محتاج إيه.</div>`;
@@ -158,6 +160,186 @@ function closeBook() {
   document.body.style.overflow = "";
 }
 
+
+/* =========================================================
+   CART + CHECKOUT (guest) — delivery per governorate
+========================================================= */
+const CART_KEY = "basmah_cart_v1";
+let shipping = [];
+let cart = (() => { try { return JSON.parse(localStorage.getItem(CART_KEY) || "[]"); } catch { return []; } })();
+
+const subtotal = () => cart.reduce((n, i) => n + Number(i.price || 0) * i.qty, 0);
+const cartCount = () => cart.reduce((n, i) => n + i.qty, 0);
+const feeFor = (gov) => { const z = shipping.find((x) => x.governorate === gov); return z ? Number(z.fee) : 0; };
+
+function saveCart() {
+  try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch (e) {}
+  paintCart();
+}
+
+function addToCart(p) {
+  const hit = cart.find((i) => i.id === p.id);
+  if (hit) hit.qty += 1;
+  else cart.push({ id: p.id, name: p.name, price: Number(p.price || 0), qty: 1, category: p.category || "", ask: p.price === null || p.price === undefined });
+  saveCart();
+  openCart();
+}
+
+function setQty(id, q) {
+  const i = cart.find((x) => x.id === id);
+  if (!i) return;
+  i.qty = Math.max(0, q);
+  if (!i.qty) cart = cart.filter((x) => x.id !== id);
+  saveCart();
+}
+
+function buildCartUI() {
+  const head = document.querySelector(".head-actions");
+  if (head && !document.querySelector("#cartBtn")) {
+    const b = document.createElement("button");
+    b.id = "cartBtn"; b.className = "ic cart-btn"; b.setAttribute("aria-label", "السلة");
+    b.innerHTML = `<svg viewBox="0 0 24 24"><path d="M4 5h2l2.2 10.2a2 2 0 0 0 2 1.6h7.4a2 2 0 0 0 2-1.6L21 8H7"/><circle cx="10" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/></svg><b id="cartBadge">0</b>`;
+    b.addEventListener("click", openCart);
+    head.prepend(b);
+  }
+  if (!document.querySelector("#cartDrawer")) {
+    const d = document.createElement("div");
+    d.id = "cartDrawer"; d.className = "drawer";
+    d.innerHTML = `<div class="drawer-bg" data-close></div>
+      <aside class="drawer-panel" role="dialog" aria-label="السلة">
+        <header><h3>سلة الطلب</h3><button class="ic" data-close aria-label="إغلاق">×</button></header>
+        <div class="drawer-body">
+          <div id="cartItems" class="cart-items"></div>
+          <form id="checkoutForm" class="checkout" novalidate>
+            <div class="row2">
+              <label>الاسم<input name="name" required minlength="3" placeholder="اسمك"></label>
+              <label>الموبايل<input name="phone" required inputmode="tel" pattern="[0-9+ ]{9,15}" placeholder="01xxxxxxxxx"></label>
+            </div>
+            <label>المحافظة<select name="gov" required id="govSelect"></select></label>
+            <label>العنوان بالتفصيل<input name="address" required minlength="5" placeholder="الشارع، رقم العمارة، علامة مميزة"></label>
+            <label>ملاحظات (اختياري)<textarea name="notes" rows="2" placeholder="أي تفاصيل تخص الطلب"></textarea></label>
+            <div class="invoice" id="invoice"></div>
+            <button class="go-submit" type="submit">ابعت الطلب</button>
+            <p class="tiny">لو حصلت مشكلة في الإرسال، هيظهرلك زرار يبعت نفس الطلب على واتساب.</p>
+          </form>
+        </div>
+      </aside>`;
+    document.body.appendChild(d);
+    d.querySelectorAll("[data-close]").forEach((x) => x.addEventListener("click", closeCart));
+    d.querySelector("#govSelect").innerHTML = `<option value="">اختار المحافظة</option>` +
+      shipping.map((z) => `<option value="${esc(z.governorate)}">${esc(z.governorate)} — ${num(z.fee)} ج.م</option>`).join("");
+    d.querySelector("#govSelect").addEventListener("change", paintInvoice);
+    d.querySelector("#checkoutForm").addEventListener("submit", submitOrder);
+    d.querySelector("#cartItems").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-act]");
+      if (!btn) return;
+      const id = btn.dataset.id, act = btn.dataset.act;
+      const item = cart.find((i) => i.id === id);
+      if (!item) return;
+      if (act === "plus") setQty(id, item.qty + 1);
+      if (act === "minus") setQty(id, item.qty - 1);
+      if (act === "del") setQty(id, 0);
+    });
+  }
+}
+
+function openCart() { buildCartUI(); paintCart(); document.querySelector("#cartDrawer").classList.add("on"); document.body.style.overflow = "hidden"; }
+function closeCart() { document.querySelector("#cartDrawer")?.classList.remove("on"); document.body.style.overflow = ""; }
+
+function paintCart() {
+  const box = document.querySelector("#cartItems");
+  const badge = document.querySelector("#cartBadge");
+  if (badge) { badge.textContent = num(cartCount()); badge.style.display = cartCount() ? "grid" : "none"; }
+  if (!box) return;
+  box.innerHTML = cart.length ? cart.map((i) => `<div class="citem-row">
+      <div class="ci-nm">${esc(i.name)}<small>${esc(i.category || "")}</small></div>
+      <div class="ci-qty"><button data-act="minus" data-id="${esc(i.id)}">−</button><span>${num(i.qty)}</span><button data-act="plus" data-id="${esc(i.id)}">+</button></div>
+      <div class="ci-pr">${i.ask ? "اسأل" : num(i.price * i.qty) + " ج.م"}</div>
+      <button class="ci-del" data-act="del" data-id="${esc(i.id)}" aria-label="حذف">×</button>
+    </div>`).join("") : `<p class="cart-empty">السلة فاضية. ضيف اللي محتاجه من المنتجات أو الخدمات.</p>`;
+  paintInvoice();
+}
+
+function paintInvoice() {
+  const inv = document.querySelector("#invoice");
+  const form = document.querySelector("#checkoutForm");
+  if (!inv || !form) return;
+  const gov = form.gov.value || "";
+  const fee = gov ? feeFor(gov) : 0;
+  const sub = subtotal();
+  inv.innerHTML = `<div><span>المنتجات (${num(cartCount())})</span><b>${num(sub)} ج.م</b></div>
+    <div><span>التوصيل${gov ? " — " + esc(gov) : ""}</span><b>${gov ? num(fee) + " ج.م" : "اختار المحافظة"}</b></div>
+    <div class="inv-total"><span>الإجمالي</span><b>${num(sub + (gov ? fee : 0))} ج.م</b></div>`;
+}
+
+function orderText(form, gov, fee) {
+  const lines = cart.map((i) => `• ${i.name} × ${i.qty} — ${i.ask ? "سعر بالاستفسار" : num(i.price * i.qty) + " ج.م"}`).join("\n");
+  return `طلب جديد من موقع مكتبة بصمة\n\nالاسم: ${form.name.value}\nالموبايل: ${form.phone.value}\nالمحافظة: ${gov}\nالعنوان: ${form.address.value}\n${form.notes.value ? "ملاحظات: " + form.notes.value + "\n" : ""}\n${lines}\n\nالمنتجات: ${num(subtotal())} ج.م\nالتوصيل: ${num(fee)} ج.م\nالإجمالي: ${num(subtotal() + fee)} ج.م`;
+}
+
+async function submitOrder(e) {
+  e.preventDefault();
+  const form = e.target;
+  if (!cart.length) { alert("السلة فاضية"); return; }
+  if (!form.checkValidity()) { form.reportValidity(); return; }
+  const gov = form.gov.value;
+  if (!gov) { form.gov.focus(); return; }
+  const fee = feeFor(gov);
+  const btn = form.querySelector(".go-submit");
+  btn.disabled = true; btn.textContent = "بيتبعت…";
+  const payload = {
+    customer_name: form.name.value.trim(),
+    customer_phone: form.phone.value.trim(),
+    customer_address: `${gov} — ${form.address.value.trim()}`,
+    customer_notes: form.notes.value.trim() || null,
+    governorate: gov,
+    shipping_fee: fee,
+    total: subtotal() + fee,
+    status: "new"
+  };
+  let ok = false, order = null;
+  try {
+    const res = await fetch(`${API}/orders`, {
+      method: "POST",
+      headers: { ...HEADERS, "Content-Type": "application/json", Prefer: "return=representation" },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      const rows = await res.json();
+      order = rows[0];
+      ok = true;
+      await fetch(`${API}/order_items`, {
+        method: "POST",
+        headers: { ...HEADERS, "Content-Type": "application/json" },
+        body: JSON.stringify(cart.map((i) => ({ order_id: order.id, product_id: i.id, product_name: i.name, quantity: i.qty, unit_price: i.price })))
+      }).catch(() => {});
+    }
+  } catch (err) { ok = false; }
+
+  btn.disabled = false; btn.textContent = "ابعت الطلب";
+  const panel = document.querySelector("#cartItems");
+  if (ok) {
+    cart = []; saveCart();
+    panel.innerHTML = `<div class="ok-box"><b>تم استلام طلبك</b><p>رقم الطلب: ${esc(order.order_number || order.id.slice(0, 8))}</p><p>هنتواصل معاك على ${esc(payload.customer_phone)} لتأكيد التفاصيل.</p></div>`;
+    document.querySelector("#checkoutForm").style.display = "none";
+  } else {
+    const link = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(orderText(form, gov, fee))}`;
+    panel.insertAdjacentHTML("afterbegin", `<div class="fail-box"><b>الإرسال المباشر مش متاح دلوقتي</b><p>ابعت نفس الطلب على واتساب بضغطة:</p><a href="${link}" target="_blank" rel="noopener">ابعت الطلب على واتساب</a></div>`);
+  }
+}
+
+async function loadShipping() {
+  try {
+    const res = await fetch(`${API}/shipping_zones?select=governorate,fee,eta,active&order=sort_order.asc`, { headers: HEADERS });
+    if (res.ok) {
+      const rows = (await res.json()).filter((z) => z.active !== false);
+      if (rows.length) { shipping = rows; return; }
+    }
+  } catch (e) {}
+  const fb = await fetch("assets/data/shipping.json").then((r) => r.json()).catch(() => ({ zones: [] }));
+  shipping = fb.zones || [];
+}
+
 /* ---------- view switching ---------- */
 function setView(view, push = true) {
   state.view = view === "shop" ? "shop" : "printing";
@@ -192,6 +374,12 @@ function wire() {
   if (s) {
     s.addEventListener("input", () => { state.q = s.value; renderPrinting(); renderShop(); });
   }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-add]");
+    if (!b) return;
+    const p = state.products.find((x) => x.id === b.dataset.add);
+    if (p) addToCart(p);
+  });
   $("#bookClose").addEventListener("click", closeBook);
   $("#bookModal").addEventListener("click", (e) => { if (e.target.id === "bookModal") closeBook(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeBook(); });
@@ -214,9 +402,13 @@ async function boot() {
     state.books = books.filter((b) => b.active !== false);
     state.bookCategories = bookCategories;
     state.news = news.filter((n) => n.active !== false);
+    await loadShipping();
     renderNews(); renderStats(); renderPrinting(); renderShop(); renderBooks();
+    buildCartUI(); paintCart();
     setView(state.view, false);
   } catch (err) {
+    await loadShipping().catch(() => {});
+    buildCartUI(); paintCart();
     console.warn("live data unavailable, keeping prerendered content", err);
     const t = $("#toast");
     if (t) { t.textContent = "الكتالوج معروض من نسخة محفوظة — ممكن يكون فيه تحديث لسه مش ظاهر."; t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 6000); }
