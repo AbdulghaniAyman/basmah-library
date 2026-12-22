@@ -461,13 +461,28 @@ function wire() {
   document.addEventListener("click", (e) => {
     const go = e.target.closest("[data-goto]");
     if (go) { e.preventDefault(); goto(go.dataset.goto); return; }
-    const card = e.target.closest("[data-cat]");
-    if (card) { e.preventDefault(); openCat(card.dataset.cat); return; }
+
+    /* 1) the + للسلة button */
     const add = e.target.closest("[data-add]");
     if (add) {
       const p = state.products.find((x) => x.id === add.dataset.add);
       if (p) addToCart(p);
+      return;
     }
+
+    /* 2) tapping the product row / card itself also adds it (links keep working) */
+    if (!e.target.closest("a")) {
+      const row = e.target.closest(".row, .pcard");
+      const btn = row && row.querySelector("[data-add]");
+      if (btn) {
+        const p = state.products.find((x) => x.id === btn.dataset.add);
+        if (p) { addToCart(p); return; }
+      }
+    }
+
+    /* 3) category cards (never the .cat-block containers) */
+    const card = e.target.closest("[data-cat]:not(.cat-block)");
+    if (card) { e.preventDefault(); openCat(card.dataset.cat); }
   });
 
   const s = $("#searchInput");
