@@ -51,10 +51,21 @@ const orderedCats = () => state.categories.slice().sort((a, b) =>
   a.name.localeCompare(b.name, "ar"));
 
 /* ---------- cards ---------- */
+/* category images: use the live image_url when the admin sets one, else the built-in placeholder */
+const IMG = new Map();
+function collectImages() {
+  $$(".ccard[data-cat]").forEach((el) => { if (el.dataset.img && !IMG.has(el.dataset.cat)) IMG.set(el.dataset.cat, el.dataset.img); });
+}
+const imgHTML = (c) => {
+  const src = c.image_url || IMG.get(c.name) || "";
+  return src ? `<span class="cimg"><img src="${esc(src)}" alt="${esc(c.name)}" loading="lazy" width="320" height="180"></span>` : "";
+};
+
 function catCard(c) {
   const n = productsIn(c.name).length;
-  if (!n) return `<div class="ccard soon"><span class="mk">${esc(initials(c.name))}</span><b>${esc(c.name)}</b><small>قريبًا — اسألنا عن المتاح</small></div>`;
-  return `<button class="ccard" data-cat="${esc(c.name)}">
+  if (!n) return `<div class="ccard soon" data-img="${esc(IMG.get(c.name) || "")}">${imgHTML(c)}<span class="mk">${esc(initials(c.name))}</span><b>${esc(c.name)}</b><small>قريبًا — اسألنا عن المتاح</small></div>`;
+  return `<button class="ccard" data-cat="${esc(c.name)}" data-img="${esc(IMG.get(c.name) || "")}">
+      ${imgHTML(c)}
       <span class="mk">${esc(initials(c.name))}</span>
       <b>${esc(c.name)}</b>
       <small>${num(n)} ${isPrinting(c.name) ? "خدمة" : "منتج"}</small>
@@ -134,12 +145,12 @@ function featuredItems() {
   return out;
 }
 
-let rafId = null, paused = false, offset = 0;
 function renderFeatured() {
-  const inner = $("#featInner");
+  const inner = $("#featInner"), sec = $("#featSec");
   if (!inner) return;
   const items = featuredItems();
-  if (!items.length) { const sec = $("#featSec"); if (sec) sec.style.display = "none"; return; }
+  if (!items.length) { if (sec) sec.style.display = "none"; return; }
+  if (sec) sec.style.display = "";
   const card = (p) => `<a class="fcard" href="#cat" data-cat="${esc(p.category)}">
       <span class="fmk">${esc(initials(p.category))}</span>
       <b>${esc(p.name)}</b>
@@ -147,29 +158,8 @@ function renderFeatured() {
       <span class="fpr">${money(p.price)}<i> ج.م</i></span>
     </a>`;
   inner.innerHTML = items.map(card).join("") + items.map(card).join("");
-  startMarquee();
-}
-
-function startMarquee() {
-  const box = $("#featTrack"), inner = $("#featInner");
-  if (!box || !inner) return;
-  if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-  offset = 0; inner.style.transform = "translateX(0)";
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { box.classList.add("static"); return; }
-  const step = () => {
-    const half = inner.scrollWidth / 2;
-    if (!paused && half > 0) {
-      offset += 0.45;
-      if (offset >= half) offset -= half;
-      inner.style.transform = `translateX(${offset}px)`;
-    }
-    rafId = requestAnimationFrame(step);
-  };
-  rafId = requestAnimationFrame(step);
-  box.onmouseenter = () => { paused = true; };
-  box.onmouseleave = () => { paused = false; };
-  box.ontouchstart = () => { paused = true; };
-  box.ontouchend = () => { setTimeout(() => { paused = false; }, 2500); };
+  /* the strip is a CSS marquee: half the track is a duplicate, so 50% is a seamless loop */
+  inner.style.animationDuration = `${Math.max(30, items.length * 5)}s`;
 }
 
 /* ---------- views ---------- */
@@ -520,6 +510,7 @@ async function boot() {
     state.bookCategories = bookCategories;
     state.news = news.filter((n) => n.active !== false);
     await loadShipping();
+    collectImages();
     renderNews(); renderCards(); renderBlocks(); renderBooks(); renderFeatured();
     buildCartUI(); paintCart();
   } catch (err) {
