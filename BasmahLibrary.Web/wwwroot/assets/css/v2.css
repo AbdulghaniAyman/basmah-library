@@ -268,9 +268,7 @@ ul{margin:0;padding:0;list-style:none}
 .hero-btns .ghost{background:var(--ink);color:#fff}
 
 /* search: keep it loud at the top */
-.searchbar{position:sticky;top:64px;z-index:60;background:rgba(251,248,242,.97);backdrop-filter:blur(10px)}
 .search input{height:46px;font-size:14.5px}
-@media(min-width:900px){.searchbar{top:76px}}
 
 /* featured carousel */
 .feat-sec{margin-top:24px}
@@ -278,9 +276,11 @@ ul{margin:0;padding:0;list-style:none}
 .sec-head h2{font-size:clamp(18px,4.8vw,24px)}
 .sec-head small{font-size:11.5px;color:var(--muted);font-weight:700}
 .feat{overflow:hidden;border-radius:var(--radius-lg);background:linear-gradient(135deg,var(--ink),var(--ink-2));padding:12px 0;position:relative}
-.feat-track{display:flex;gap:10px;padding-inline:12px;width:max-content;will-change:transform}
-.feat.static{overflow-x:auto;scrollbar-width:none}
-.feat.static .feat-track{transform:none!important}
+.feat-track{display:flex;gap:10px;padding-inline:12px;width:max-content;will-change:transform;animation:featmarq linear infinite}
+@keyframes featmarq{from{transform:translateX(0)}to{transform:translateX(50%)}}
+.feat:hover .feat-track,.feat:focus-within .feat-track{animation-play-state:paused}
+@media (prefers-reduced-motion: reduce){.feat-track{animation:none}}
+.feat{padding-block:12px}
 .fcard{flex:0 0 158px;background:rgba(255,255,255,.06);border:1px solid rgba(227,192,90,.3);border-radius:12px;padding:11px;display:flex;flex-direction:column;gap:5px;color:#fff}
 .fcard .fmk{width:32px;height:32px;border-radius:9px;background:rgba(227,192,90,.16);color:var(--brass-2);display:grid;place-items:center;font-family:"Reem Kufi",sans-serif;font-size:13px}
 .fcard b{font-size:12.5px;line-height:1.45;font-weight:700}
@@ -314,3 +314,27 @@ ul{margin:0;padding:0;list-style:none}
 .board.single{grid-template-columns:1fr}
 .cat-block{margin-bottom:16px}
 @media(min-width:760px){.board.single{grid-template-columns:1fr}}
+
+/* ---------- mobile header: nothing overlaps ---------- */
+@media(max-width:899px){
+  .head-row{flex-wrap:wrap;row-gap:8px;padding:8px 0}
+  .logo{order:1;flex:0 1 auto;min-width:0}
+  .logo b{font-size:16px}
+  .head-actions{order:2;margin-inline-start:auto}
+  .switch{order:3;flex:1 0 100%;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;justify-content:flex-start;padding:4px}
+  .switch::-webkit-scrollbar{display:none}
+  .switch button{flex:0 0 auto;padding:8px 13px;font-size:12.5px;gap:5px}
+  .switch button svg{width:14px;height:14px}
+  .home-hero h1{font-size:clamp(20px,6vw,28px)}
+  .ccard b,.fcard b{overflow-wrap:anywhere}
+  .ccard small{line-height:1.4}
+  .row .nm{overflow-wrap:anywhere}
+  .row .p{font-size:13px}
+  .row .add{padding:4px 10px}
+}
+@media(max-width:389px){
+  .ccard{padding:11px}
+  .ccard b{font-size:12.5px}
+  .catgrid{gap:8px}
+  .hero-btns .solid,.hero-btns .ghost{padding:10px 16px;font-size:13px}
+}
