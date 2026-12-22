@@ -288,7 +288,9 @@ async function submitOrder(e) {
   const fee = feeFor(gov);
   const btn = form.querySelector(".go-submit");
   btn.disabled = true; btn.textContent = "بيتبعت…";
+  const orderId = (crypto.randomUUID ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16); }));
   const payload = {
+    id: orderId,
     customer_name: form.name.value.trim(),
     customer_phone: form.phone.value.trim(),
     customer_address: `${gov} — ${form.address.value.trim()}`,
@@ -302,12 +304,11 @@ async function submitOrder(e) {
   try {
     const res = await fetch(`${API}/orders`, {
       method: "POST",
-      headers: { ...HEADERS, "Content-Type": "application/json", Prefer: "return=representation" },
+      headers: { ...HEADERS, "Content-Type": "application/json", Prefer: "return=minimal" },
       body: JSON.stringify(payload)
     });
     if (res.ok) {
-      const rows = await res.json();
-      order = rows[0];
+      order = { id: orderId, order_number: "BSM-" + orderId.slice(0, 6).toUpperCase() };
       ok = true;
       await fetch(`${API}/order_items`, {
         method: "POST",
