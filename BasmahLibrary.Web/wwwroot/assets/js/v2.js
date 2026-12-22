@@ -165,7 +165,8 @@ function closeBook() {
    CART + CHECKOUT (guest) — delivery per governorate
 ========================================================= */
 const CART_KEY = "basmah_cart_v1";
-let shipping = [];
+const GOV_DEFAULT = [{"governorate": "المنوفية", "fee": 20, "eta": "١–٢ يوم"}, {"governorate": "القاهرة", "fee": 30, "eta": "١–٢ يوم"}, {"governorate": "الجيزة", "fee": 30, "eta": "١–٢ يوم"}, {"governorate": "القليوبية", "fee": 35, "eta": "١–٢ يوم"}, {"governorate": "الشرقية", "fee": 40, "eta": "٢–٣ أيام"}, {"governorate": "الدقهلية", "fee": 40, "eta": "٢–٣ أيام"}, {"governorate": "الغربية", "fee": 40, "eta": "٢–٣ أيام"}, {"governorate": "كفر الشيخ", "fee": 45, "eta": "٢–٣ أيام"}, {"governorate": "البحيرة", "fee": 45, "eta": "٢–٣ أيام"}, {"governorate": "دمياط", "fee": 45, "eta": "٢–٣ أيام"}, {"governorate": "بورسعيد", "fee": 45, "eta": "٢–٣ أيام"}, {"governorate": "الإسماعيلية", "fee": 45, "eta": "٢–٣ أيام"}, {"governorate": "السويس", "fee": 45, "eta": "٢–٣ أيام"}, {"governorate": "الإسكندرية", "fee": 40, "eta": "١–٢ يوم"}, {"governorate": "الفيوم", "fee": 50, "eta": "٢–٣ أيام"}, {"governorate": "بني سويف", "fee": 50, "eta": "٢–٣ أيام"}, {"governorate": "المنيا", "fee": 55, "eta": "٢–٤ أيام"}, {"governorate": "أسيوط", "fee": 60, "eta": "٢–٤ أيام"}, {"governorate": "سوهاج", "fee": 60, "eta": "٢–٤ أيام"}, {"governorate": "قنا", "fee": 65, "eta": "٣–٤ أيام"}, {"governorate": "الأقصر", "fee": 70, "eta": "٣–٤ أيام"}, {"governorate": "أسوان", "fee": 75, "eta": "٣–٥ أيام"}, {"governorate": "البحر الأحمر", "fee": 90, "eta": "٣–٥ أيام"}, {"governorate": "الوادي الجديد", "fee": 90, "eta": "٤–٦ أيام"}, {"governorate": "مطروح", "fee": 80, "eta": "٣–٥ أيام"}, {"governorate": "شمال سيناء", "fee": 90, "eta": "٤–٦ أيام"}, {"governorate": "جنوب سيناء", "fee": 90, "eta": "٤–٦ أيام"}];
+let shipping = GOV_DEFAULT.slice();
 let cart = (() => { try { return JSON.parse(localStorage.getItem(CART_KEY) || "[]"); } catch { return []; } })();
 
 const subtotal = () => cart.reduce((n, i) => n + Number(i.price || 0) * i.qty, 0);
@@ -336,8 +337,7 @@ async function loadShipping() {
       if (rows.length) { shipping = rows; return; }
     }
   } catch (e) {}
-  const fb = await fetch("assets/data/shipping.json").then((r) => r.json()).catch(() => ({ zones: [] }));
-  shipping = fb.zones || [];
+  if (!shipping.length) shipping = GOV_DEFAULT.slice();
 }
 
 /* ---------- view switching ---------- */
