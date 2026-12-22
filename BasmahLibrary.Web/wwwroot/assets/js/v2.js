@@ -54,7 +54,7 @@ const orderedCats = () => state.categories.slice().sort((a, b) =>
 /* category images: use the live image_url when the admin sets one, else the built-in placeholder */
 const IMG = new Map();
 function collectImages() {
-  $$(".ccard[data-cat]").forEach((el) => { if (el.dataset.img && !IMG.has(el.dataset.cat)) IMG.set(el.dataset.cat, el.dataset.img); });
+  $$(".ccard[data-imgkey]").forEach((el) => { const k = el.dataset.imgkey; if (el.dataset.img && k && !IMG.has(k)) IMG.set(k, el.dataset.img); });
 }
 const imgHTML = (c) => {
   const src = c.image_url || IMG.get(c.name) || "";
@@ -63,8 +63,8 @@ const imgHTML = (c) => {
 
 function catCard(c) {
   const n = productsIn(c.name).length;
-  if (!n) return `<div class="ccard soon" data-img="${esc(IMG.get(c.name) || "")}">${imgHTML(c)}<span class="mk">${esc(initials(c.name))}</span><b>${esc(c.name)}</b><small>قريبًا — اسألنا عن المتاح</small></div>`;
-  return `<button class="ccard" data-cat="${esc(c.name)}" data-img="${esc(IMG.get(c.name) || "")}">
+  if (!n) return `<div class="ccard soon" data-imgkey="${esc(c.name)}" data-img="${esc(IMG.get(c.name) || "")}">${imgHTML(c)}<span class="mk">${esc(initials(c.name))}</span><b>${esc(c.name)}</b><small>قريبًا — اسألنا عن المتاح</small></div>`;
+  return `<button class="ccard" data-cat="${esc(c.name)}" data-imgkey="${esc(c.name)}" data-img="${esc(IMG.get(c.name) || "")}">
       ${imgHTML(c)}
       <span class="mk">${esc(initials(c.name))}</span>
       <b>${esc(c.name)}</b>
