@@ -1,5 +1,6 @@
 /* =========================================================
-   BASMAH LIBRARY v2 — two areas: خدمات الطباعة + المتجر
+   BASMAH LIBRARY v2 — home = category cards, featured carousel,
+   one view per category, search across the whole catalogue.
    Same Supabase tables as the live site (public anon key).
 ========================================================= */
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
@@ -9,6 +10,7 @@ const STORAGE = `${SUPABASE_URL}/storage/v1/object/public/book-library`;
 const WHATSAPP = "201020867958";
 const HEADERS = { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` };
 
+/* order + notes for the printing categories; anything else lands in المتجر */
 const PRINTING_GROUPS = [
   { id: "paper", name: "طباعة ورقية", note: "تابلوهات، صور، برواز، تصوير", cats: ["قسم الطباعة", "برواز بالصورة", "تصوير"] },
   { id: "design", name: "تصميم وتجليد", note: "تصميم وتنفيذ وتجليد", cats: ["تصميم", "تجليد"] },
@@ -27,8 +29,9 @@ const initials = (name) => {
   return c ? c.split(/\s+/)[0].replace(/^ال/, "").slice(0, 2) : "ب";
 };
 const wa = (name, area) => `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(`مرحبًا، أريد الاستفسار عن: ${name}\nالقسم: ${area || ""}`)}`;
+const waIcon = `<svg viewBox="0 0 24 24"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38c1.45.79 3.08 1.21 4.79 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2zm5.8 14.03c-.24.68-1.4 1.3-1.93 1.35-.53.05-1.03.24-3.47-.72-2.95-1.16-4.79-4.25-4.94-4.45-.14-.2-1.16-1.55-1.16-2.95s.73-2.09 1-2.38c.26-.29.58-.36.77-.36.19 0 .39 0 .55.01.19.01.44-.07.68.52.24.6.83 2.04.9 2.19.07.15.12.32.02.51-.1.19-.15.31-.29.48-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.29.75 1.24 1.61 2.01 1.11.99 2.04 1.3 2.33 1.44.29.15.46.12.63-.07.17-.19.73-.85.93-1.14.19-.29.39-.24.65-.14.26.1 1.68.79 1.97.94.29.15.48.22.55.34.07.13.07.75-.17 1.43z"/></svg>`;
 
-const state = { view: "printing", q: "", categories: [], products: [], books: [], bookCategories: [], news: [], open: false };
+const state = { view: "home", cat: "", q: "", categories: [], products: [], books: [], bookCategories: [], news: [], open: false };
 
 async function table(name, order) {
   const res = await fetch(`${API}/${name}?select=*${order ? `&order=${order}` : ""}`, { headers: HEADERS });
@@ -36,84 +39,190 @@ async function table(name, order) {
   return res.json();
 }
 
-/* ---------- grouping ---------- */
-const groupOf = (cat) => PRINTING_GROUPS.find((g) => g.cats.includes(cat.name));
-const shopCats = () => state.categories.filter((c) => !groupOf(c));
-const activeNames = () => new Set(state.categories.map((c) => c.name));
-const productsIn = (names) => state.products.filter((p) => names.includes(p.category) && activeNames().has(p.category));
-const matchQ = (p) => !state.q || `${p.name} ${p.category}`.toLowerCase().includes(state.q.toLowerCase());
+/* ---------- data helpers ---------- */
+const groupOf = (name) => PRINTING_GROUPS.find((g) => g.cats.includes(name));
+const groupOrder = (name) => { const g = PRINTING_GROUPS.findIndex((x) => x.cats.includes(name)); return g < 0 ? 99 : g; };
+const isPrinting = (name) => !!groupOf(name);
+const productsIn = (name) => state.products.filter((p) => p.category === name);
+const orderedCats = () => state.categories.slice().sort((a, b) =>
+  (isPrinting(a.name) === isPrinting(b.name) ? 0 : isPrinting(a.name) ? -1 : 1) ||
+  (groupOrder(a.name) - groupOrder(b.name)) ||
+  ((a.sort_order || 0) - (b.sort_order || 0)) ||
+  a.name.localeCompare(b.name, "ar"));
 
-/* ---------- printing view ---------- */
-function renderPrinting() {
-  const box = $("#printBoard");
-  const nav = $("#printNav");
-  if (!box) return;
-  const groups = PRINTING_GROUPS.map((g) => {
-    const cats = state.categories.filter((c) => g.cats.includes(c.name));
-    const items = productsIn(cats.map((c) => c.name)).filter(matchQ);
-    return { g, cats, items };
-  }).filter((x) => x.cats.length && x.items.length);
+/* ---------- cards ---------- */
+function catCard(c) {
+  const n = productsIn(c.name).length;
+  if (!n) return `<div class="ccard soon"><span class="mk">${esc(initials(c.name))}</span><b>${esc(c.name)}</b><small>قريبًا — اسألنا عن المتاح</small></div>`;
+  return `<button class="ccard" data-cat="${esc(c.name)}">
+      <span class="mk">${esc(initials(c.name))}</span>
+      <b>${esc(c.name)}</b>
+      <small>${num(n)} ${isPrinting(c.name) ? "خدمة" : "منتج"}</small>
+      <span class="arr">اتفرج ←</span>
+    </button>`;
+}
+const BOOKS_CARD = `<button class="ccard books-card" data-goto="books">
+      <span class="mk">كت</span><b>مكتبة الكتب</b><small>كتب إلكترونية — اقرأ أو حمّل</small><span class="arr">اتفرج ←</span>
+    </button>`;
 
-  if (nav) nav.innerHTML = groups.map((x) => `<a href="#grp-${x.g.id}">${esc(x.g.name)} <b>${num(x.items.length)}</b></a>`).join("");
-
-  const total = groups.reduce((n, x) => n + x.items.length, 0);
-  const counter = $("#printCount");
-  if (counter) counter.innerHTML = `<b>${num(total)}</b> خدمة ومنتج`;
-
-  box.innerHTML = groups.map(({ g, cats, items }) => `
-    <section class="group-card" id="grp-${g.id}">
-      <div class="group-head">
-        <div><h3>${esc(g.name)}</h3><span style="background:none;border:0;padding:0;color:var(--muted);font-weight:600">${esc(g.note)}</span></div>
-        <span>${num(items.length)}</span>
-      </div>
-      <div class="rows">
-        ${items.map((p) => row(p)).join("")}
-      </div>
-    </section>`).join("");
+function renderCards() {
+  const printBox = $("#printCats"), shopBox = $("#shopCats");
+  if (!printBox || !shopBox) return;
+  const cats = orderedCats();
+  printBox.innerHTML = cats.filter((c) => isPrinting(c.name)).map(catCard).join("");
+  shopBox.innerHTML = cats.filter((c) => !isPrinting(c.name)).map(catCard).join("") +
+    SHOP_SOON.map((n) => `<div class="ccard soon"><span class="mk">${esc(initials(n))}</span><b>${esc(n)}</b><small>قريبًا في المتجر</small></div>`).join("") +
+    BOOKS_CARD;
+  const pc = cats.filter((c) => isPrinting(c.name)).reduce((n, c) => n + productsIn(c.name).length, 0);
+  const sc = cats.filter((c) => !isPrinting(c.name)).reduce((n, c) => n + productsIn(c.name).length, 0);
+  const sp = $("#sec-printing small"), ss = $("#sec-shop small");
+  if (sp) sp.textContent = `${num(pc)} خدمة`;
+  if (ss) ss.textContent = `${num(sc)} منتج`;
+  const hc = $("#headCount");
+  if (hc) hc.innerHTML = `${num(pc)} خدمة` + (sc ? ` · ${num(sc)} منتج في المتجر` : "");
 }
 
-const row = (p) => `<div class="row">
+/* ---------- one block per category (kept in the page for SEO + no-JS) ---------- */
+const rowHTML = (p) => `<div class="row">
     <div>
       <div class="nm">${esc(p.name)}</div>
       <div class="meta">${esc(p.category || "")}${p.price_note ? " • " + esc(p.price_note) : ""}</div>
     </div>
     <div class="p">${p.price === null || p.price === undefined ? "اسأل" : `${money(p.price)}<small> ج.م</small>`}</div>
     <button class="add" data-add="${esc(p.id)}">+ للسلة</button>
-    <a class="ord" href="${esc(wa(p.name, p.category))}" target="_blank" rel="noopener">
-      <svg viewBox="0 0 24 24"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38c1.45.79 3.08 1.21 4.79 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2zm5.8 14.03c-.24.68-1.4 1.3-1.93 1.35-.53.05-1.03.24-3.47-.72-2.95-1.16-4.79-4.25-4.94-4.45-.14-.2-1.16-1.55-1.16-2.95s.73-2.09 1-2.38c.26-.29.58-.36.77-.36.19 0 .39 0 .55.01.19.01.44-.07.68.52.24.6.83 2.04.9 2.19.07.15.12.32.02.51-.1.19-.15.31-.29.48-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.29.75 1.24 1.61 2.01 1.11.99 2.04 1.3 2.33 1.44.29.15.46.12.63-.07.17-.19.73-.85.93-1.14.19-.29.39-.24.65-.14.26.1 1.68.79 1.97.94.29.15.48.22.55.34.07.13.07.75-.17 1.43z"/></svg>
-      اطلب
-    </a>
+    <a class="ord" href="${esc(wa(p.name, p.category))}" target="_blank" rel="noopener">${waIcon} اطلب</a>
   </div>`;
 
-/* ---------- shop view ---------- */
-function renderShop() {
-  const tiles = $("#shopTiles");
-  const grid = $("#shopGrid");
-  if (!tiles) return;
-  const cats = shopCats();
-  const withProducts = cats.filter((c) => productsIn([c.name]).length);
-  const empty = cats.filter((c) => !productsIn([c.name]).length);
+const pcardHTML = (p) => `<article class="pcard">
+    <h4>${esc(p.name)}</h4>
+    <div class="pf">
+      <span class="pr">${p.price === null || p.price === undefined ? "اسأل" : `${money(p.price)}<small> ج.م</small>`}</span>
+      <button class="add" data-add="${esc(p.id)}">+ للسلة</button>
+      <a class="ord" href="${esc(wa(p.name, p.category))}" target="_blank" rel="noopener">اطلب</a>
+    </div>
+  </article>`;
 
-  tiles.innerHTML = [
-    ...withProducts.map((c) => `<a class="tile" href="#shop-list" data-shopcat="${esc(c.name)}">
-        <span class="mk">${esc(initials(c.name))}</span><h3>${esc(c.name)}</h3><small>${num(productsIn([c.name]).length)} منتج</small></a>`),
-    ...empty.map((c) => `<div class="tile soon"><span class="mk">${esc(initials(c.name))}</span><h3>${esc(c.name)}</h3><small>قريبًا — اسألنا عن المتاح</small></div>`),
-    ...SHOP_SOON.map((n) => `<div class="tile soon"><span class="mk">${esc(initials(n))}</span><h3>${esc(n)}</h3><small>قريبًا في المتجر</small></div>`)
-  ].join("");
+function blockHTML(name) {
+  const items = productsIn(name);
+  if (!items.length) return `<section class="cat-block" data-cat="${esc(name)}" hidden><div class="empty"><b>${esc(name)} لسه بيتجهز</b>كلّمنا على واتساب وقولنا محتاج إيه.</div></section>`;
+  if (isPrinting(name)) {
+    const g = groupOf(name);
+    return `<section class="cat-block" data-cat="${esc(name)}" hidden>
+      <div class="board single"><section class="group-card">
+        <div class="group-head"><div><h3>${esc(name)}</h3><span style="background:none;border:0;padding:0;color:var(--muted);font-weight:600">${esc(g ? g.note : "")}</span></div><span>${num(items.length)}</span></div>
+        <div class="rows">${items.map(rowHTML).join("")}</div>
+      </section></div></section>`;
+  }
+  return `<section class="cat-block" data-cat="${esc(name)}" hidden><div class="grid">${items.map(pcardHTML).join("")}</div></section>`;
+}
 
-  const items = state.products.filter((p) => !groupOf({ name: p.category }) && activeNames().has(p.category)).filter(matchQ);
-  const counter = $("#shopCount");
-  if (counter) counter.innerHTML = items.length ? `<b>${num(items.length)}</b> منتج في المتجر` : "المتجر بيتجهز — الأقسام ظاهرة تحت";
-  grid.innerHTML = items.length
-    ? items.map((p) => `<article class="pcard">
-        <h4>${esc(p.name)}</h4>
-        <div class="pf">
-          <span class="pr">${p.price === null || p.price === undefined ? "اسأل" : `${money(p.price)}<small> ج.م</small>`}</span>
-          <button class="add" data-add="${esc(p.id)}">+ للسلة</button>
-    <a class="ord" href="${esc(wa(p.name, p.category))}" target="_blank" rel="noopener">اطلب</a>
-        </div>
-      </article>`).join("")
-    : `<div class="empty"><b>المتجر لسه بيتجهز</b>هنضيف المنتجات هنا أول ما تنزل. لحد ساعتها كلّمنا على واتساب وقولنا محتاج إيه.</div>`;
+function renderBlocks() {
+  const body = $("#catBody");
+  if (!body) return;
+  body.innerHTML = state.categories.map((c) => blockHTML(c.name)).join("");
+}
+
+/* ---------- featured carousel ---------- */
+function featuredItems() {
+  const seen = new Set(), out = [];
+  for (const p of state.products) {
+    const k = p.category;
+    if (seen.has(k) || p.price === null || p.price === undefined) continue;
+    seen.add(k); out.push(p);
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+let rafId = null, paused = false, offset = 0;
+function renderFeatured() {
+  const inner = $("#featInner");
+  if (!inner) return;
+  const items = featuredItems();
+  if (!items.length) { const sec = $("#featSec"); if (sec) sec.style.display = "none"; return; }
+  const card = (p) => `<a class="fcard" href="#cat" data-cat="${esc(p.category)}">
+      <span class="fmk">${esc(initials(p.category))}</span>
+      <b>${esc(p.name)}</b>
+      <small>${esc(p.category || "")}</small>
+      <span class="fpr">${money(p.price)}<i> ج.م</i></span>
+    </a>`;
+  inner.innerHTML = items.map(card).join("") + items.map(card).join("");
+  startMarquee();
+}
+
+function startMarquee() {
+  const box = $("#featTrack"), inner = $("#featInner");
+  if (!box || !inner) return;
+  if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+  offset = 0; inner.style.transform = "translateX(0)";
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { box.classList.add("static"); return; }
+  const step = () => {
+    const half = inner.scrollWidth / 2;
+    if (!paused && half > 0) {
+      offset += 0.45;
+      if (offset >= half) offset -= half;
+      inner.style.transform = `translateX(${offset}px)`;
+    }
+    rafId = requestAnimationFrame(step);
+  };
+  rafId = requestAnimationFrame(step);
+  box.onmouseenter = () => { paused = true; };
+  box.onmouseleave = () => { paused = false; };
+  box.ontouchstart = () => { paused = true; };
+  box.ontouchend = () => { setTimeout(() => { paused = false; }, 2500); };
+}
+
+/* ---------- views ---------- */
+function setView(view) {
+  state.view = ["home", "cat", "books"].includes(view) ? view : "home";
+  $$(".view").forEach((v) => v.classList.toggle("on", v.dataset.view === state.view));
+  $$(".switch button").forEach((b) => b.classList.toggle("on", b.dataset.goto === state.view));
+  if (state.view === "home") renderFeatured();
+  window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+}
+
+function openCat(name) {
+  state.cat = name;
+  const items = productsIn(name);
+  const printing = isPrinting(name);
+  const g = groupOf(name);
+  const title = $("#catTitle"), eye = $("#catEyebrow"), note = $("#catNote"), count = $("#catCount"), body = $("#catBody");
+  if (eye) eye.textContent = printing ? "خدمات الطباعة" : "المتجر";
+  if (title) title.textContent = name;
+  if (note) note.textContent = printing ? (g ? g.note : "") : "منتجات القسم — ضيفها للسلة أو اطلبها على واتساب.";
+  if (count) count.innerHTML = `<b>${num(items.length)}</b> ${printing ? "خدمة" : "منتج"}`;
+  if (body) {
+    if (!$$(".cat-block", body).some((b) => b.dataset.cat === name)) body.insertAdjacentHTML("beforeend", blockHTML(name));
+    $$(".cat-block", body).forEach((b) => { b.hidden = b.dataset.cat !== name; });
+  }
+  setView("cat");
+}
+
+function openSearch(q) {
+  const ql = q.trim().toLowerCase();
+  const hits = state.products.filter((p) => `${p.name} ${p.category}`.toLowerCase().includes(ql));
+  const title = $("#catTitle"), eye = $("#catEyebrow"), note = $("#catNote"), count = $("#catCount"), body = $("#catBody");
+  if (eye) eye.textContent = "نتايج البحث";
+  if (title) title.textContent = `نتايج «${q.trim()}»`;
+  if (note) note.textContent = hits.length ? "النتايج من كل الأقسام والخدمات." : "مفيش نتايج مطابقة — جرّب كلمة تانية أو كلّمنا على واتساب.";
+  if (count) count.innerHTML = `<b>${num(hits.length)}</b> نتيجة`;
+  if (body) {
+    body.innerHTML = hits.length
+      ? `<div class="cat-block"><div class="board single"><section class="group-card"><div class="group-head"><div><h3>${num(hits.length)} نتيجة</h3><span style="background:none;border:0;padding:0;color:var(--muted);font-weight:600">من كل الأقسام</span></div></div><div class="rows">${hits.map(rowHTML).join("")}</div></section></div></div>`
+      : `<div class="empty"><b>مفيش نتايج</b>جرّب كلمة أبسط، أو ابعتلنا اللي محتاجه على واتساب.</div>`;
+  }
+  setView("cat");
+}
+
+function goto(where) {
+  if (where === "books") { setView("books"); return; }
+  if (where === "printing" || where === "shop") {
+    setView("home");
+    const sec = where === "printing" ? $("#sec-printing") : $("#sec-shop");
+    if (sec) setTimeout(() => sec.scrollIntoView({ behavior: "smooth", block: "start" }), 40);
+    return;
+  }
+  setView("home");
 }
 
 /* ---------- books ---------- */
@@ -346,55 +455,57 @@ async function loadShipping() {
   if (!shipping.length) shipping = GOV_DEFAULT.slice();
 }
 
-/* ---------- view switching ---------- */
-function setView(view, push = true) {
-  state.view = view === "shop" ? "shop" : "printing";
-  $$(".view").forEach((v) => v.classList.toggle("on", v.dataset.view === state.view));
-  $$(".switch button").forEach((b) => b.classList.toggle("on", b.dataset.view === state.view));
-  if (push) history.replaceState(null, "", `#${state.view}`);
-  if (state.view === "printing") renderPrinting(); else renderShop();
-}
-
+/* ---------- news ticker ---------- */
 function renderNews() {
   const bar = $("#newsBar");
   const item = state.news[0];
   if (!bar) return;
   if (!item || !item.text) { bar.hidden = true; return; }
   bar.hidden = false;
-  $("#newsText").textContent = item.text;
+  const t = $("#newsText");
+  if (t) t.textContent = item.text;
 }
 
-function renderStats() {
-  const printCount = state.products.filter((p) => groupOf({ name: p.category })).length;
-  const shopCount = state.products.length - printCount;
-  const hc = $("#headCount");
-  if (hc) hc.innerHTML = `${num(printCount)} خدمة` + (shopCount ? ` · ${num(shopCount)} منتج في المتجر` : " · المتجر بيتجهز");
-  const map = { printing: printCount, shop: shopCount, books: state.books.length, cats: state.categories.length };
-  Object.entries(map).forEach(([k, v]) => { const el = $(`[data-stat="${k}"]`); if (el) el.textContent = num(v); });
-}
-
+/* ---------- wiring ---------- */
 function wire() {
-  $$(".switch button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
-  $$("[data-go]").forEach((b) => b.addEventListener("click", () => { setView(b.dataset.go); document.querySelector("#area").scrollIntoView({ behavior: "smooth", block: "start" }); }));
+  document.addEventListener("click", (e) => {
+    const go = e.target.closest("[data-goto]");
+    if (go) { e.preventDefault(); goto(go.dataset.goto); return; }
+    const card = e.target.closest("[data-cat]");
+    if (card) { e.preventDefault(); openCat(card.dataset.cat); return; }
+    const add = e.target.closest("[data-add]");
+    if (add) {
+      const p = state.products.find((x) => x.id === add.dataset.add);
+      if (p) addToCart(p);
+    }
+  });
+
   const s = $("#searchInput");
   if (s) {
-    s.addEventListener("input", () => { state.q = s.value; renderPrinting(); renderShop(); });
+    let timer = null;
+    const run = () => {
+      const q = s.value.trim();
+      if (q.length >= 2) openSearch(q);
+      else if (!q) setView("home");
+    };
+    s.addEventListener("input", () => { state.q = s.value; clearTimeout(timer); timer = setTimeout(run, 200); });
+    s.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const q = s.value.trim(); if (q) openSearch(q); } });
   }
-  document.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-add]");
-    if (!b) return;
-    const p = state.products.find((x) => x.id === b.dataset.add);
-    if (p) addToCart(p);
-  });
-  $("#bookClose").addEventListener("click", closeBook);
-  $("#bookModal").addEventListener("click", (e) => { if (e.target.id === "bookModal") closeBook(); });
+
+  const bc = $("#bookClose"); if (bc) bc.addEventListener("click", closeBook);
+  const bm = $("#bookModal"); if (bm) bm.addEventListener("click", (e) => { if (e.target.id === "bookModal") closeBook(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeBook(); });
-  window.addEventListener("hashchange", () => setView(location.hash.replace("#", ""), false));
+  window.addEventListener("hashchange", () => {
+    const h = location.hash.replace("#", "");
+    if (h === "books") setView("books");
+    else if (h === "home" || !h) setView("home");
+  });
 }
 
 async function boot() {
   wire();
-  setView(location.hash.replace("#", "") || "printing", false);
+  setView(location.hash === "#books" ? "books" : "home");
+  renderFeatured();
   try {
     const [categories, products, books, bookCategories, news] = await Promise.all([
       table("categories", "sort_order.asc"),
@@ -409,9 +520,8 @@ async function boot() {
     state.bookCategories = bookCategories;
     state.news = news.filter((n) => n.active !== false);
     await loadShipping();
-    renderNews(); renderStats(); renderPrinting(); renderShop(); renderBooks();
+    renderNews(); renderCards(); renderBlocks(); renderBooks(); renderFeatured();
     buildCartUI(); paintCart();
-    setView(state.view, false);
   } catch (err) {
     await loadShipping().catch(() => {});
     buildCartUI(); paintCart();
