@@ -310,6 +310,11 @@ async function submitOrder(e) {
     if (res.ok) {
       order = { id: orderId, order_number: "BSM-" + orderId.slice(0, 6).toUpperCase() };
       ok = true;
+      await fetch(`${SUPABASE_URL}/functions/v1/notify-order`, {
+        method: "POST",
+        headers: { ...HEADERS, "Content-Type": "application/json" },
+        body: JSON.stringify({ order_id: orderId })
+      }).catch(() => {});
       await fetch(`${API}/order_items`, {
         method: "POST",
         headers: { ...HEADERS, "Content-Type": "application/json" },
