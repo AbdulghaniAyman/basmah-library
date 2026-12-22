@@ -14,4 +14,4 @@
   Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https://tarkernbdrmsmwolucvh.supabase.co; connect-src 'self' https://tarkernbdrmsmwolucvh.supabase.co; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
 
 /assets/*
-  Cache-Control: public, max-age=3600
+  Cache-Control: public, max-age=60, must-revalidate
