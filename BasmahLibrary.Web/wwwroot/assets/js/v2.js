@@ -409,15 +409,16 @@ async function submitOrder(e) {
     if (res.ok) {
       order = { id: orderId, order_number: "BSM-" + orderId.slice(0, 6).toUpperCase() };
       ok = true;
-      await fetch(`${SUPABASE_URL}/functions/v1/notify-order`, {
-        method: "POST",
-        headers: { ...HEADERS, "Content-Type": "application/json" },
-        body: JSON.stringify({ order_id: orderId })
-      }).catch(() => {});
+      /* items first, then flag the order as ready: a DB trigger sends the one notification email */
       await fetch(`${API}/order_items`, {
         method: "POST",
         headers: { ...HEADERS, "Content-Type": "application/json" },
         body: JSON.stringify(cart.map((i) => ({ order_id: order.id, product_id: i.id, product_name: i.name, quantity: i.qty, unit_price: i.price })))
+      }).catch(() => {});
+      await fetch(`${API}/rpc/mark_order_ready`, {
+        method: "POST",
+        headers: { ...HEADERS, "Content-Type": "application/json" },
+        body: JSON.stringify({ oid: orderId })
       }).catch(() => {});
     }
   } catch (err) { ok = false; }
